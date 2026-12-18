@@ -279,7 +279,7 @@ function initMap() {
   if (!S.dyn.a || !S.dyn.b) place();
   const icon = w => L.divIcon({ className: '', html: carSVG(w, w === 'A' ? S.dyn.ra : S.dyn.rb), iconSize: [34, 50], iconAnchor: [17, 25] });
   const mk = { A: L.marker(S.dyn.a, { draggable: true, icon: icon('A'), keyboard: true, title: 'Auto A' }).addTo(map), B: L.marker(S.dyn.b, { draggable: true, icon: icon('B'), keyboard: true, title: 'Auto B' }).addTo(map) };
-  const upd = () => { const pa = map.latLngToContainerPoint(S.dyn.a), pb = map.latLngToContainerPoint(S.dyn.b); S.dyn.contact = Math.hypot(pa.x - pb.x, pa.y - pb.y) < 46; S.dyn.dist = map.distance(S.dyn.a, S.dyn.b).toFixed(1);
+  const upd = () => { const pa = map.latLngToContainerPoint(S.dyn.a), pb = map.latLngToContainerPoint(S.dyn.b); S.dyn.contact = Math.hypot(pa.x - pb.x, pa.y - pb.y) < 58; S.dyn.dist = map.distance(S.dyn.a, S.dyn.b).toFixed(1);
     $('#cmsg').innerHTML = S.dyn.contact ? '<span style="color:var(--ok)">Le auto si toccano: punto d’urto segnato.</span>' : 'Avvicina le due auto nel punto dell’urto.'; save(); };
   for (const w of ['A', 'B']) mk[w].on('drag dragend', e => { const ll = e.target.getLatLng(); S.dyn[w.toLowerCase()] = { lat: ll.lat, lng: ll.lng }; upd(); });
   map.on('moveend zoomend', () => { const cc = map.getCenter(); S.dyn.c = { lat: cc.lat, lng: cc.lng }; S.dyn.z = map.getZoom(); upd(); });

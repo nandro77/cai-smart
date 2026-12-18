@@ -1,5 +1,5 @@
 // Service worker: tiene l'app disponibile anche senza rete (strade di campagna, poco segnale).
-const C = 'cai-smart-v1';
+const C = 'cai-smart-v2';
 const CORE = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css', 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
