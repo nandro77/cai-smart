@@ -34,13 +34,15 @@ async function readToken(t: unknown): Promise<string | null> {
   try { const [email, exp, sig] = atob(String(t)).split("|"); if (+exp < Date.now()) return null; return sig === await hmac(email + "|" + exp) ? email : null; } catch { return null; }
 }
 const b64bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+// Oggetto email solo ASCII e corto: evita intestazioni spezzate male
+const subj = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u2013\u2014]/g, "-").replace(/[^\x20-\x7E]/g, "").slice(0, 70);
 const escH = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
 async function mail(to: string[], subject: string, text: string, html: string, attachments: { filename: string; content: Uint8Array; contentType: string }[] = []) {
   if (!GU || !GP) throw new Error("Invio email non configurato (mancano GMAIL_USER / GMAIL_APP_PASSWORD).");
   const c = new SMTPClient({ connection: { hostname: "smtp.gmail.com", port: 465, tls: true, auth: { username: GU, password: GP } } });
   try {
-    await c.send({ from: `CAI Smart <${GU}>`, to, subject, content: text, html,
+    await c.send({ from: `CAI Smart <${GU}>`, to, subject: subj(subject), content: text, html,
       attachments: attachments.map((a) => ({ filename: a.filename, content: a.content, encoding: "binary" as const, contentType: a.contentType })) });
   } finally { await c.close(); }
 }
@@ -56,7 +58,6 @@ Deno.serve(async (req) => {
       case "verify": return await verify(body);
       case "begin": return await begin(body);
       case "submit": return await submit(body);
-      case "diag": return json({ userSet: !!GU, userLooksLikeEmail: EMAIL_RE.test(GU), userHadSpaces: env("GMAIL_USER") !== GU, passLength: GP.length, passHadSpaces: env("GMAIL_APP_PASSWORD") !== GP });
       default: return fail("Azione sconosciuta");
     }
   } catch (e) {
@@ -74,11 +75,12 @@ async function otp(b: Record<string, any>) {
   const { count: all } = await sb.from("cai_otp").select("id", { count: "exact", head: true }).gte("created_at", hourAgo);
   if ((all ?? 0) >= 80) return fail("Servizio momentaneamente occupato: riprova più tardi.", 429);
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 900000 + 100000);
-  await sb.from("cai_otp").insert({ email, code_hash: await sha256(code + "|" + email + "|" + SECRET), expires_at: new Date(Date.now() + 15 * 60e3).toISOString() });
+  const { data: ins } = await sb.from("cai_otp").insert({ email, code_hash: await sha256(code + "|" + email + "|" + SECRET), expires_at: new Date(Date.now() + 15 * 60e3).toISOString() }).select("id").single();
   const nome = escH(b.nome);
-  await mail([email], `Codice per firmare la constatazione amichevole: ${code}`,
+  try { await mail([email], `Codice CAI: ${code}`,
     `Ciao ${b.nome || ""},\n\nil tuo codice per firmare la constatazione amichevole (veicolo ${b.ruolo || ""}) è: ${code}\nVale 15 minuti.\n\nSe non stai compilando una CAI, ignora questa email.\n\nCAI Smart – prototipo dimostrativo`,
-    `<p>Ciao ${nome},</p><p>il tuo codice per firmare la constatazione amichevole (veicolo ${escH(b.ruolo)}) è:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${code}</p><p>Vale 15 minuti. Se non stai compilando una CAI, ignora questa email.</p><p style="color:#667">CAI Smart – prototipo dimostrativo</p>`);
+    `<p>Ciao ${nome},</p><p>il tuo codice per firmare la constatazione amichevole (veicolo ${escH(b.ruolo)}) è:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${code}</p><p>Vale 15 minuti. Se non stai compilando una CAI, ignora questa email.</p><p style="color:#667">CAI Smart – prototipo dimostrativo</p>`); }
+  catch (e) { if (ins?.id) await sb.from("cai_otp").delete().eq("id", ins.id); throw e; }
   return json({ ok: true });
 }
 
@@ -142,8 +144,8 @@ async function submit(b: Record<string, any>) {
   const text = righe.join("\n") + "\n\nIn allegato la constatazione amichevole firmata in PDF" + (att.length > 1 ? " e i messaggi vocali." : ".") + "\n\nCAI Smart – prototipo dimostrativo: messaggio di prova.";
   const html = `<h2 style="font-family:sans-serif">Constatazione amichevole ${escH(row.id)}</h2><table style="font-family:sans-serif;font-size:14px">${righe.map((r) => { const i = r.indexOf(": "); return `<tr><td style="color:#667;padding:2px 12px 2px 0">${escH(r.slice(0, i))}</td><td>${escH(r.slice(i + 2))}</td></tr>`; }).join("")}</table><p style="font-family:sans-serif">In allegato il PDF firmato.</p><p style="font-family:sans-serif;color:#667">CAI Smart – prototipo dimostrativo: messaggio di prova.</p>`;
   const insurers = [...new Set([INS.A, INS.B])].filter(Boolean);
-  await mail(insurers, `[CAI ${row.id}] Nuova constatazione amichevole – ${A.targa || ""} / ${B.targa || ""}`, text, html, att);
-  await mail([s.a, s.b], `La tua constatazione amichevole ${row.id} è stata inviata`, "Copia per il conducente.\n\n" + text, "<p style=\"font-family:sans-serif\">Copia per il conducente.</p>" + html, att);
+  await mail(insurers, `[${row.id}] Nuova CAI - ${A.targa || ""} / ${B.targa || ""}`, text, html, att);
+  await mail([s.a, s.b], `Copia della tua CAI ${row.id}`, "Copia per il conducente.\n\n" + text, "<p style=\"font-family:sans-serif\">Copia per il conducente.</p>" + html, att);
   await sb.from("cai_pratiche").update({ status: "sent", data: d, pdf_path: path, pdf_sha256: hash, sent_at: receivedAt }).eq("id", row.id);
   const sentTo = [
     { ruolo: "Compagnia veicolo A (demo)", email: INS.A }, { ruolo: "Compagnia veicolo B (demo)", email: INS.B },
